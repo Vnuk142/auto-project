@@ -34,7 +34,7 @@ async def start(message: Message, session_factory: async_sessionmaker[AsyncSessi
     if confirmed:
         greeting = ("Ваш аккаунт: все уровни бесплатны! 🎲"
                     if message.from_user.id in settings.free_user_id_set
-                    else "Игра доступна. Удачного вечера!")
+                    else "Игра доступна. Условия /terms · Помощь /paysupport")
         await message.answer(greeting, reply_markup=game_keyboard())
         await message.answer("Открыть защищённую Mini App:", reply_markup=game_inline_keyboard(settings.webapp_url))
     elif declined and utcnow() - declined < timedelta(hours=24):
@@ -88,7 +88,7 @@ async def age_decision(call: CallbackQuery, session_factory: async_sessionmaker[
     except Exception:
         logger.info("Не удалось убрать старую inline-клавиатуру")
     if decision == "age_confirm":
-        await call.message.answer("✅ Возраст подтверждён. Открывайте игру!", reply_markup=game_keyboard())
+        await call.message.answer("✅ Возраст подтверждён. Условия /terms · Помощь /paysupport", reply_markup=game_keyboard())
         await call.message.answer("Открыть Mini App:", reply_markup=game_inline_keyboard(settings.webapp_url))
     else:
         await call.message.answer(

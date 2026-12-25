@@ -23,7 +23,8 @@ async def send_level_invoice(
     session_factory: async_sessionmaker[AsyncSession],
     user_id: int,
     level: str,
-) -> None:
+    *, inline: bool = False,
+) -> str | None:
     if level not in LEVEL_NAMES:
         raise PurchaseNotAllowed("Неизвестный платный уровень")
     async with session_factory() as session:
@@ -34,16 +35,20 @@ async def send_level_invoice(
             raise PurchaseNotAllowed("Для вашего аккаунта этот уровень открыт бесплатно. Запустите игру!")
         if await has_purchase(session, user_id, level):
             raise PurchaseNotAllowed("Этот уровень уже куплен")
+    if not settings.admin_id_set:
+        raise PurchaseNotAllowed("Покупки временно недоступны. Попробуйте позже.")
     try:
-        await bot.send_invoice(
-            chat_id=user_id,
+        invoice = dict(
             title=f"Фанты для двоих — {LEVEL_NAMES[level]}",
-            description="Постоянный доступ к уровню игры для совершеннолетних.",
+            description="18+. Разовая покупка одного уровня без подписки. Подтверждая оплату, вы принимаете условия /terms. Поддержка /paysupport.",
             payload=f"level:{level}:{user_id}",
             currency="XTR",
             prices=[LabeledPrice(label=f"Уровень {LEVEL_NAMES[level]}", amount=settings.prices[level])],
             # Для XTR provider_token по текущей спецификации Bot API ОПУСКАЕТСЯ.
         )
+        if inline:
+            return await bot.create_invoice_link(**invoice)
+        await bot.send_invoice(chat_id=user_id, start_parameter=f"buy_{level}", **invoice)
         logger.info("Счёт отправлен: user=%s, level=%s", user_id, level)
     except TelegramAPIError:
         logger.exception("Не удалось отправить инвойс: user=%s level=%s", user_id, level)
