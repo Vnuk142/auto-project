@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot.config import Settings
+from bot.keyboards import game_inline_keyboard
 from bot.db import Purchase, User, has_purchase, utcnow
 from bot.payments_service import LEVEL_NAMES, PurchaseNotAllowed, send_level_invoice
 
@@ -25,12 +26,15 @@ def parse_payload(raw: str) -> tuple[str, int] | None:
     return (match.group(1), int(match.group(2))) if match else None
 
 
-async def notify_admins(bot: Bot, settings: Settings, text: str) -> None:
+async def notify_admins(bot: Bot, settings: Settings, text: str) -> bool:
+    delivered = False
     for admin_id in settings.admin_id_set:
         try:
             await bot.send_message(admin_id, text)
+            delivered = True
         except TelegramAPIError:
             logger.exception("Уведомление администратору %s не доставлено", admin_id)
+    return delivered
 
 
 async def buy_command(message: Message, bot: Bot, settings: Settings,
@@ -70,6 +74,9 @@ async def pre_checkout(query: PreCheckoutQuery, settings: Settings,
     # Даже старый инвойс не должен списать Stars у владельца.
     if user_id in settings.free_user_id_set:
         await query.answer(ok=False, error_message="Этот уровень вам уже доступен бесплатно")
+        return
+    if not settings.admin_id_set:
+        await query.answer(ok=False, error_message="Покупки временно недоступны")
         return
     if query.currency != "XTR" or query.total_amount != settings.prices[level]:
         await query.answer(ok=False, error_message="Цена изменилась. Запросите новый счёт")
@@ -135,16 +142,16 @@ async def payment_success(message: Message, bot: Bot, settings: Settings,
             duplicate_charge = await session.scalar(
                 select(Purchase.id).where(Purchase.charge_id == charge_id)
             ) is not None
+            if not duplicate_charge and not await has_purchase(session, user_id, level):
+                raise
         duplicate_level = not duplicate_charge
     except Exception:
         logger.exception("Не удалось зафиксировать оплаченный charge=%s", charge_id)
         await notify_admins(bot, settings, f"СРОЧНО: оплачен, но не сохранён charge={charge_id}, user={user_id}")
-        await message.answer("Оплата поступила, доступ пока не обновлён. Напишите /paysupport.")
-        return
+        raise  # Telegram повторит webhook, если транзакция не завершилась.
 
     if duplicate_charge:
         logger.info("Повторная доставка successful_payment charge=%s", charge_id)
-        await message.answer("✅ Покупка уже учтена. Откройте игру заново.")
         return
     if duplicate_level:
         # Деньги списались за уже активный уровень: автоматически возвращаем Stars.
@@ -157,13 +164,14 @@ async def payment_success(message: Message, bot: Bot, settings: Settings,
             await message.answer("Обнаружен повторный платёж. Напишите /paysupport для возврата.")
         return
     logger.info("Покупка сохранена user=%s level=%s charge=%s", user_id, level, charge_id)
-    await message.answer(f"✅ Уровень «{LEVEL_NAMES[level]}» разблокирован! Откройте игру заново.")
+    await message.answer(f"✅ Уровень «{LEVEL_NAMES[level]}» открыт!",
+                         reply_markup=game_inline_keyboard(settings.webapp_url))
 
 
 @router.message(Command("refund"))
 async def refund(message: Message, command: CommandObject, bot: Bot, settings: Settings,
                  session_factory: async_sessionmaker[AsyncSession]):
-    if not message.from_user or message.from_user.id not in settings.admin_id_set:
+    if message.chat.type != "private" or not message.from_user or message.from_user.id not in settings.admin_id_set:
         await message.answer("Команда доступна только администратору.")
         return
     charge_id = (command.args or "").strip()
@@ -196,6 +204,9 @@ async def refund(message: Message, command: CommandObject, bot: Bot, settings: S
 async def paysupport(message: Message, command: CommandObject, bot: Bot, settings: Settings):
     if not message.from_user:
         return
+    if message.chat.type != "private":
+        await message.answer("Для поддержки откройте личный чат бота.")
+        return
     description = (command.args or "").strip()[:1000]
     if settings.support_contact:
         await message.answer(f"Поддержка по платежам: {settings.support_contact}\n"
@@ -206,8 +217,8 @@ async def paysupport(message: Message, command: CommandObject, bot: Bot, setting
     if not settings.admin_id_set:
         await message.answer("Администратор поддержки пока не назначен.")
         return
-    await notify_admins(bot, settings, f"Обращение /paysupport от {message.from_user.id}: {description}")
-    await message.answer("✅ Обращение передано администратору.")
+    sent = await notify_admins(bot, settings, f"Обращение /paysupport от {message.from_user.id}: {description}")
+    await message.answer("✅ Обращение передано администратору." if sent else "Не удалось передать обращение. Повторите позже.")
 
 
 @router.message(F.refunded_payment)
@@ -227,3 +238,18 @@ async def refund_notification(message: Message, session_factory: async_sessionma
                 logger.info("Возврат из update записан: charge=%s", purchase.charge_id)
     except Exception:
         logger.exception("Не удалось учесть Telegram refunded_payment")
+        raise
+
+
+@router.message(Command("terms"))
+async def terms(message: Message, settings: Settings):
+    await message.answer(
+        "Фанты для двоих • 18+\n"
+        "Играйте по взаимному согласию. Любое задание можно пропустить.\n"
+        f"Лёгкий уровень бесплатный. Средний — {settings.price_medium} ⭐, "
+        f"Смелый — {settings.price_hard} ⭐. Каждый оплачивается отдельно один раз. "
+        "Подписки и автосписаний нет. Доступ закрепляется за вашим аккаунтом Telegram "
+        "после подтверждения платежа. При возврате доступ к покупке закрывается.\n"
+        "Если Stars списались, а уровень закрыт, не платите повторно. "
+        "Для проверки или возврата напишите /paysupport и описание проблемы в одном сообщении."
+    )

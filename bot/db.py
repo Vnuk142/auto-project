@@ -48,6 +48,7 @@ Index(
     Purchase.user_id,
     Purchase.level,
     unique=True,
+    sqlite_where=Purchase.refunded_at.is_(None),
     postgresql_where=Purchase.refunded_at.is_(None),
 )
 
@@ -59,7 +60,15 @@ def make_session_factory(database_url: str):
         database_url = "postgresql+asyncpg://" + database_url[len("postgresql://"):]
     elif database_url.startswith("postgres://"):
         database_url = "postgresql+asyncpg://" + database_url[len("postgres://"):]
-    engine = create_async_engine(database_url, pool_pre_ping=True, pool_size=5, max_overflow=10)
+    from sqlalchemy.engine import make_url
+    url = make_url(database_url)
+    # Neon выдаёт параметры libpq, но asyncpg принимает ssl.
+    mode = url.query.get("sslmode")
+    if mode in ("require", "verify-ca", "verify-full"):
+        url = url.difference_update_query(["sslmode"]).update_query_dict({"ssl": mode})
+    if "channel_binding" in url.query and url.query["channel_binding"] in ("prefer", "disable"):
+        url = url.difference_update_query(["channel_binding"])
+    engine = create_async_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=10)
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     return engine, factory
 

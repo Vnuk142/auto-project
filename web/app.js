@@ -101,7 +101,7 @@ function showLockedLevel(level) {
   $('taskKicker').textContent = 'ЗАКРЫТЫЙ УРОВЕНЬ';
   taskDisplay.replaceChildren();
   const heading = document.createElement('p');
-  heading.textContent = '🔒 Уровень заблокирован';
+  heading.textContent = '«' + LEVEL_NAMES[level] + '» · 20 заданий. Разовая оплата без подписки. Условия в чате — /terms.';
   const button = document.createElement('button');
   button.className = 'purchase-cta';
   button.textContent = `Купить за ${PRICES[level]} ⭐`;
@@ -111,7 +111,7 @@ function showLockedLevel(level) {
 }
 
 async function loadTasks(level) {
-  if (tasks[level]) return;
+  if (level === 'easy' && tasks[level]) return;
   const result = await apiPost('/api/tasks', {level});
   for (const gender of ['male', 'female']) {
     if (!Array.isArray(result.tasks?.[gender]) || result.tasks[gender].length !== 10) {
@@ -197,39 +197,60 @@ function stopAndNext() {
   if (selectedGender) showTask(selectedGender);
 }
 
+let buying = false;
+
+async function syncPurchase(level, attempts) {
+  for (let i = 0; i < attempts; i++) {
+    if (i) await new Promise(resolve => setTimeout(resolve, 1500));
+    try {
+      const data = await apiPost('/api/me');
+      Object.assign(unlockedLevels, data.levels);
+      Object.assign(PRICES, data.prices);
+      drawLevelAccess();
+      if (unlockedLevels[level]) {
+        if (lockedPromptLevel === level) await setLevel(level);
+        return;
+      }
+    } catch (_) { /* Повторяем только чтение статуса. */ }
+  }
+  if (lockedPromptLevel !== level) return;
+  taskDisplay.textContent = 'Если Stars списались, не платите повторно. Помощь в чате — /paysupport.';
+  const check = document.createElement('button');
+  check.className = 'purchase-cta';
+  check.textContent = 'Проверить оплату';
+  check.onclick = () => { check.disabled = true; syncPurchase(level, 3); };
+  taskDisplay.append(check);
+}
+
 async function buyLevel(level) {
-  if (!['medium', 'hard'].includes(level)) return;
+  if (buying || !['medium', 'hard'].includes(level)) return;
+  buying = true;
   const button = taskDisplay.querySelector('.purchase-cta');
   if (button) button.disabled = true;
   try {
-    // Работает при запуске из Menu Button, профиля и reply-клавиатуры.
-    await apiPost('/api/buy', {level});
-    tg?.close();
-    // В браузере без Telegram кнопки заблокированы на старте.
+    const inline = Boolean(tg?.openInvoice && tg.isVersionAtLeast?.('6.1'));
+    const result = await apiPost('/api/buy', {level, inline});
+    if (!result.invoice_url) {
+      tg.close();
+      return;
+    }
+    const status = await new Promise(resolve => tg.openInvoice(result.invoice_url, resolve));
+    if (status === 'cancelled') return;
+    if (lockedPromptLevel === level) taskDisplay.textContent = 'Проверяем оплату…';
+    await syncPurchase(level, 7);
   } catch (error) {
-    if (button) button.disabled = false;
     if (error.status === 409) {
-      try {
-        const data = await apiPost('/api/me');
-        Object.assign(unlockedLevels, data.levels);
-        Object.assign(PRICES, data.prices ?? {});
-        freeAccess = Boolean(data.free_access);
-        drawLevelAccess();
-        if (unlockedLevels[level]) {
-          await setLevel(level);
-          return;
-        }
-      } catch (_) { /* Ниже покажем инструкцию. */ }
+      await syncPurchase(level, 1);
+      if (lockedPromptLevel === level && !unlockedLevels[level]) {
+        taskDisplay.textContent = 'Покупки временно недоступны. Попробуйте позже.';
+      }
     }
-    // sendData существует только при открытии из ReplyKeyboard WebApp.
-    // Если HTTP-соединение пропало и нет query_id, пытаемся использовать его.
-    if (!error.status && tg?.sendData && !tg.initDataUnsafe?.query_id) {
-      try {
-        tg.sendData(JSON.stringify({action: 'buy', level}));
-        return;
-      } catch (_) { /* Зависит от режима запуска клиента Telegram. */ }
+    else if (lockedPromptLevel === level) {
+      taskDisplay.textContent = 'Не удалось открыть счёт. В чате бота отправьте /buy_' + level + '. Если Stars уже списаны, напишите /paysupport.';
     }
-    taskDisplay.textContent = `Не удалось выставить счёт. Откройте чат с ботом и отправьте /buy_${level}.`;
+  } finally {
+    buying = false;
+    if (button) button.disabled = false;
   }
 }
 

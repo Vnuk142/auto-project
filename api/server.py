@@ -124,10 +124,12 @@ async def buy(request: web.Request):
     if level not in ("medium", "hard"):
         raise web.HTTPBadRequest(text="Only paid levels can be purchased")
     try:
-        await send_level_invoice(
+        url = await send_level_invoice(
             request.app["bot"], request.app["settings"],
-            request.app["session_factory"], user.user_id, level,
+            request.app["session_factory"], user.user_id, level, inline=body.get("inline") is True,
         )
+        if url:
+            return web.json_response({"invoice_url": url})
         return web.json_response({"status": "invoice_sent"})
     except PurchaseNotAllowed as exc:
         raise web.HTTPConflict(text=str(exc)) from exc
