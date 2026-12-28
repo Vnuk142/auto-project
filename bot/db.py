@@ -59,6 +59,11 @@ def make_session_factory(database_url: str):
         database_url = "postgresql+asyncpg://" + database_url[len("postgresql://"):]
     elif database_url.startswith("postgres://"):
         database_url = "postgresql+asyncpg://" + database_url[len("postgres://"):]
+    from sqlalchemy.engine import make_url
+    url = make_url(database_url)
+    if (url.host or "").endswith(".neon.tech"):
+        url = url.difference_update_query(["sslmode", "channel_binding"]).update_query_dict({"ssl": "verify-full"})
+    database_url = url
     engine = create_async_engine(database_url, pool_pre_ping=True, pool_size=5, max_overflow=10)
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     return engine, factory

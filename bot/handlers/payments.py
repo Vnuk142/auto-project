@@ -6,18 +6,18 @@ import re
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message, PreCheckoutQuery
+from aiogram.types import Message, PreCheckoutQuery, CallbackQuery
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot.config import Settings
 from bot.db import Purchase, User, has_purchase, utcnow
-from bot.payments_service import LEVEL_NAMES, PurchaseNotAllowed, send_level_invoice
+from bot.payments_service import TERMS, LEVEL_NAMES, PurchaseNotAllowed, send_level_invoice
 
 logger = logging.getLogger(__name__)
 router = Router(name="payments")
-PAYLOAD = re.compile(r"^level:(medium|hard):([1-9][0-9]{0,18})$")
+PAYLOAD = re.compile(r"^(?:v2:)?level:(medium|hard):([1-9][0-9]{0,18})$")
 
 
 def parse_payload(raw: str) -> tuple[str, int] | None:
@@ -25,12 +25,38 @@ def parse_payload(raw: str) -> tuple[str, int] | None:
     return (match.group(1), int(match.group(2))) if match else None
 
 
-async def notify_admins(bot: Bot, settings: Settings, text: str) -> None:
+async def notify_admins(bot: Bot, settings: Settings, text: str) -> bool:
+    delivered = False
     for admin_id in settings.admin_id_set:
         try:
             await bot.send_message(admin_id, text)
+            delivered = True
         except TelegramAPIError:
             logger.exception("Уведомление администратору %s не доставлено", admin_id)
+    return delivered
+
+
+@router.message(Command("terms"))
+async def terms(message: Message):
+    await message.answer(TERMS)
+
+
+@router.callback_query(F.data.startswith("terms:"))
+async def accept_terms(callback: CallbackQuery, bot: Bot, settings: Settings,
+                       session_factory: async_sessionmaker[AsyncSession]):
+    match = re.fullmatch(r"terms:(medium|hard):([0-9]{1,10}):([0-9]{1,19})", callback.data or "")
+    uid = callback.from_user.id
+    if not match or int(match[3]) != uid or not callback.message or callback.message.chat.id != uid:
+        await callback.answer("Запросите новый счёт в личном чате", show_alert=True)
+        return
+    await callback.answer()
+    try:
+        await send_level_invoice(bot, settings, session_factory, uid, match[1], accepted_amount=int(match[2]))
+    except PurchaseNotAllowed as exc:
+        await bot.send_message(uid, str(exc))
+    except Exception:
+        logger.exception("Ошибка выставления счёта")
+        await bot.send_message(uid, "Счёт недоступен. Попробуйте позже.")
 
 
 async def buy_command(message: Message, bot: Bot, settings: Settings,
@@ -63,7 +89,7 @@ async def buy_hard(message: Message, bot: Bot, settings: Settings,
 async def pre_checkout(query: PreCheckoutQuery, settings: Settings,
                        session_factory: async_sessionmaker[AsyncSession]):
     valid = parse_payload(query.invoice_payload)
-    if not valid or valid[1] != query.from_user.id:
+    if not query.invoice_payload.startswith("v2:") or not settings.admin_id_set or not valid or valid[1] != query.from_user.id:
         await query.answer(ok=False, error_message="Некорректные данные счёта")
         return
     level, user_id = valid
@@ -192,9 +218,12 @@ async def refund(message: Message, command: CommandObject, bot: Bot, settings: S
         await message.answer("Ошибка обработки возврата. Проверьте статус операции и базу данных.")
 
 
-@router.message(Command("paysupport"))
+@router.message(Command("paysupport", "support"))
 async def paysupport(message: Message, command: CommandObject, bot: Bot, settings: Settings):
     if not message.from_user:
+        return
+    if message.chat.type != "private":
+        await message.answer("Для поддержки откройте личный чат с ботом.")
         return
     description = (command.args or "").strip()[:1000]
     if settings.support_contact:
@@ -206,8 +235,8 @@ async def paysupport(message: Message, command: CommandObject, bot: Bot, setting
     if not settings.admin_id_set:
         await message.answer("Администратор поддержки пока не назначен.")
         return
-    await notify_admins(bot, settings, f"Обращение /paysupport от {message.from_user.id}: {description}")
-    await message.answer("✅ Обращение передано администратору.")
+    sent = await notify_admins(bot, settings, f"Обращение /paysupport от {message.from_user.id}: {description}")
+    await message.answer("✅ Обращение передано администратору." if sent else "Не удалось передать обращение. Повторите позже.")
 
 
 @router.message(F.refunded_payment)

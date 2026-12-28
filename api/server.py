@@ -128,7 +128,7 @@ async def buy(request: web.Request):
             request.app["bot"], request.app["settings"],
             request.app["session_factory"], user.user_id, level,
         )
-        return web.json_response({"status": "invoice_sent"})
+        return web.json_response({"status": "terms_sent"})
     except PurchaseNotAllowed as exc:
         raise web.HTTPConflict(text=str(exc)) from exc
     except Exception:
