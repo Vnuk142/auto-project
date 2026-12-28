@@ -18,9 +18,11 @@ function createLimits(schema, onPause, onReady, rules) {
     return el;
   }
   function top() {
-    panel.scrollIntoView({block:'start'});
+    const account=document.getElementById('account');
+    (account.classList.contains('hidden') ? panel : account).scrollIntoView({block:'start'});
   }
   function handoff(i) {
+    document.getElementById('account').classList.toggle('hidden', i!==0);
     panel.replaceChildren(
       element('p', 'АНКЕТА ' + (i+1) + ' ИЗ 2', 'eyebrow'),
       element('h2', i ? 'Передайте телефон ей' : 'Передайте телефон ему'),
@@ -30,6 +32,7 @@ function createLimits(schema, onPause, onReady, rules) {
     top();
   }
   function ask(i) {
+    document.getElementById('account').classList.add('hidden');
     panel.replaceChildren(element('p',i ? 'ДЛЯ НЕЁ · 2 / 2' : 'ДЛЯ НЕГО · 1 / 2','eyebrow'),
       element('h2','Что мне подходит сегодня?'),
       element('p','Пустое поле означает «нет». Можно оставить всё пустым. В парных вопросах выберите каждую роль отдельно.'));
@@ -53,7 +56,22 @@ function createLimits(schema, onPause, onReady, rules) {
       option(k+(i?'F':'M'),v[0]);
       option(k+(i?'M':'F'),v[1]);
     }
-    panel.append(form,element('p','Любую карточку можно пропустить. Если кто-то передумал, остановите игру и заполните анкеты заново.'),
+    const boxes = Array.from(form.querySelectorAll('input'));
+    const controls = element('div', '', 'bulk');
+    const counter = element('span', '', 'count');
+    counter.setAttribute('aria-live', 'polite');
+    function updateCount() {
+      counter.textContent = 'Выбрано ' + boxes.filter(box=>box.checked).length + ' из ' + boxes.length;
+    }
+    function mark(value) {
+      boxes.forEach(box=>{box.checked=value;});
+      updateCount();
+    }
+    form.addEventListener('change', updateCount);
+    controls.append(button('Отметить всё',()=>mark(true),'primary'),
+                    button('Снять всё',()=>mark(false),'secondary'), counter);
+    updateCount();
+    panel.append(controls, form,element('p','Любую карточку можно пропустить. Если кто-то передумал, остановите игру и заполните анкеты заново.'),
       button(i ? 'Скрыть ответы и начать' : 'Скрыть ответы и передать телефон', () => {
         answers[i] = new Set([...form.querySelectorAll('input:checked')].map(box=>box.value));
         panel.replaceChildren();

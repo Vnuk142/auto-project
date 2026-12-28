@@ -29,5 +29,5 @@ def game_keyboard() -> ReplyKeyboardMarkup:
 
 def game_inline_keyboard(webapp_url: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎲 Запустить Mini App", web_app=WebAppInfo(url=webapp_url))],
+        [InlineKeyboardButton(text="🎲 Запустить Mini App", web_app=WebAppInfo(url=webapp_url + "/?v=143"))],
     ])

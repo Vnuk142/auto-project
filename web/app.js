@@ -107,7 +107,8 @@ function showLockedLevel(level) {
   const heading = document.createElement('p');
   heading.textContent = (level === 'medium' ? 'Искушение · 8 заданий' : 'Страсть + Без комплексов · 24 задания за одну оплату') + '. После фильтрации доступно ' + available(level) + ' в выбранной колоде.';
   if (!available(level)) {
-    taskDisplay.append('Нет совпадений для этой колоды. Выберите другую.');
+    $('taskKicker').textContent = 'НЕТ СОВПАДЕНИЙ';
+    taskDisplay.append('В этой колоде нет общих вариантов. Оплата этого не изменит.');
     return;
   }
   const button = document.createElement('button');
@@ -181,6 +182,9 @@ function updateChoices(level) {
   });
 }
 function pauseForLimits() {
+  $('preview').classList.add('hidden');
+  $('previewCards').replaceChildren();
+  $('account').classList.remove('hidden');
   ++currentRequest;
   hideTaskActions();
   remaining.clear();
@@ -189,6 +193,7 @@ function pauseForLimits() {
   game.classList.add('hidden');
 }
 function playWithLimits() {
+  $('account').classList.add('hidden');
   game.classList.remove('hidden');
   let first=null;
   document.querySelectorAll('[data-level]').forEach(btn=>{
@@ -307,6 +312,54 @@ async function buyLevel(chosen) {
   }
 }
 
+async function previewLevel(level) {
+  if (!freeAccess || !unlockedLevels[product(level)] || $('preview').classList.contains('hidden')) return;
+  const id=++currentRequest;
+  const list=$('previewCards');
+  list.textContent='Загружаем…';
+  for (const b of $('previewLevels').children) b.setAttribute('aria-pressed',String(b.value===level));
+  try {
+    await loadTasks(level);
+    if (id!==currentRequest) return;
+    list.replaceChildren();
+    for (const key of ['male','female']) {
+      const title=document.createElement('h3');
+      title.textContent=(key==='male'?'Для него':'Для неё')+' · '+tasks[level][key].length;
+      const ol=document.createElement('ol');
+      for (const card of tasks[level][key]) {
+        const li=document.createElement('li');
+        li.textContent=card.text;
+        ol.append(li);
+      }
+      list.append(title,ol);
+    }
+  } catch(error) {
+    if (id===currentRequest) list.textContent='Не удалось загрузить колоду. Откройте игру заново через /start.';
+  }
+}
+function setupReview(data) {
+  $('accessInfo').textContent='Telegram · '+data.user_id+' · '+(freeAccess?'Все 4 уровня бесплатны':'Открыто уровней: '+Object.keys(LEVEL_NAMES).filter(k=>unlockedLevels[product(k)]).length+' из 4');
+  if (!freeAccess) return;
+  $('review').classList.remove('hidden');
+  for(const [key,name] of Object.entries(LEVEL_NAMES)) {
+    const b=document.createElement('button');
+    b.type='button';
+    b.value=key;
+    b.className='secondary';
+    b.textContent=name;
+    b.addEventListener('click',()=>previewLevel(key));
+    $('previewLevels').append(b);
+  }
+  $('review').addEventListener('click',()=>{
+    limits.reset();
+    $('account').classList.add('hidden');
+    $('limits').classList.add('hidden');
+    $('preview').classList.remove('hidden');
+    previewLevel('easy');
+    $('preview').scrollIntoView({block:'start'});
+  });
+  $('exitReview').addEventListener('click',limits.reset);
+}
 async function init() {
   $('closeButton').addEventListener('click', () => tg?.close());
   document.querySelectorAll('[data-level]').forEach((button) => {
@@ -331,6 +384,7 @@ async function init() {
     $('status').classList.add('hidden');
     rules=result.rules;
     limits=createLimits(result.topics,pauseForLimits,playWithLimits,rules);
+    setupReview(result);
     $('restart').addEventListener('click',limits.reset);
     window.addEventListener('pagehide',limits.reset);
     limits.reset();

@@ -12,7 +12,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from api.server import create_app
 from bot.config import get_settings
-from bot.db import Base, make_session_factory
+from bot.db import Base, User, make_session_factory, unlocked_levels
+from bot.tasks import ACCESS
 from bot.handlers import payments, start, webapp_data
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,17 @@ async def main() -> None:
     )
     engine, session_factory = make_session_factory(settings.database_url)
     await prepare_database(engine)
+    # Verify live entitlement decisions without logging personal IDs or answers.
+    checked = 0
+    async with session_factory() as session:
+        for uid in settings.free_user_id_set:
+            profile = await session.get(User, uid)
+            if profile:
+                allowed = await unlocked_levels(session, profile, settings.free_user_id_set)
+                if all(allowed[k] for k in ACCESS.values()):
+                    checked += 1
+    logger.info("Free access verified: %s/%s profiles, %s decks", checked,
+                len(settings.free_user_id_set), len(ACCESS))
     bot = Bot(token=settings.bot_token)
     dispatcher = Dispatcher()
     dispatcher.include_router(start.router)

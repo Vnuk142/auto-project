@@ -98,9 +98,13 @@ async def age_decision(call: CallbackQuery, session_factory: async_sessionmaker[
 
 
 @router.message(Command("myid"))
-async def myid(message: Message):
-    if message.from_user:
-        await message.answer(f"Ваш Telegram user_id: {message.from_user.id}")
+async def myid(message: Message, settings: Settings):
+    if message.from_user and message.chat.type == "private":
+        uid = message.from_user.id
+        text = f"Ваш Telegram user_id: {uid}"
+        if uid in settings.free_user_id_set:
+            text += "\nВсе 4 уровня бесплатны. После подтверждения 18+ доступна проверка колод без анкет."
+        await message.answer(text)
 
 
 @router.message(F.text == "🎲 Открыть игру")
