@@ -10,14 +10,14 @@ from bot.config import Settings
 from bot.db import User, has_purchase
 
 logger = logging.getLogger(__name__)
-LEVEL_NAMES = {"medium": "Флирт", "hard": "Без комплексов"}
+LEVEL_NAMES = {"medium": "Искушение", "hard": "Страсть + Без комплексов"}
 
 
 TERMS = (
     "Фанты для двоих · 18+\n"
     "Играйте только по взаимному согласию. Любое задание можно пропустить.\n"
     "Оплата разовая, без подписки. Выбранный уровень открывается постоянно "
-    "для этого аккаунта Telegram после подтверждения платежа. Другие уровни оплачиваются отдельно.\n"
+    "для этого аккаунта Telegram после подтверждения платежа. «Страсть» и «Без комплексов» входят в один пакет. «Искушение» продаётся отдельно.\n"
     "При повторном списании, проблеме с доступом или для запроса возврата "
     "напишите /paysupport и описание проблемы в личном чате бота. "
     "Обращения рассматривает владелец игры, поддержка Telegram покупки не обслуживает. "
@@ -63,7 +63,7 @@ async def send_level_invoice(
         await bot.send_invoice(
             start_parameter=f"buy_{level}",
             chat_id=user_id,
-            title=f"Фанты для двоих — {LEVEL_NAMES[level]}",
+            title=f"Фанты · {LEVEL_NAMES[level]}",
             description="Постоянный доступ к уровню игры для совершеннолетних.",
             payload=f"v2:level:{level}:{user_id}",
             currency="XTR",

@@ -17,9 +17,10 @@ if (tg) {
 
 // Задания намеренно загружаются с сервера ПОСЛЕ проверки оплаты.
 // В исходном сообщении HTML отсутствовал, поэтому исходный tasks невозможно скопировать.
-const tasks = {easy: null, medium: null, hard: null};
+const product = level => level === 'passion' ? 'hard' : level;
+const tasks = {passion: null, easy: null, medium: null, hard: null};
 const PRICES = {medium: 50, hard: 100}; // При изменении .env обновить и здесь.
-const LEVEL_NAMES = {easy: 'Разогрев', medium: 'Флирт', hard: 'Без комплексов'};
+const LEVEL_NAMES = {easy: 'Разогрев', medium: 'Искушение', passion: 'Страсть', hard: 'Без комплексов'};
 const unlockedLevels = {easy: false, medium: false, hard: false};
 let freeAccess = false; // Персональный бесплатный доступ владельца от сервера.
 
@@ -62,12 +63,12 @@ function fail(text) {
 }
 
 function drawLevelAccess() {
-  Object.keys(unlockedLevels).forEach((level) => {
+  Object.keys(LEVEL_NAMES).forEach((level) => {
     const node = document.querySelector(`[data-access="${level}"]`);
     if (level === 'easy') node.textContent = '✅ Бесплатно';
-    else node.textContent = unlockedLevels[level]
+    else node.textContent = unlockedLevels[product(level)]
       ? (freeAccess ? '✅ Бесплатно' : '✅ Куплен')
-      : `🔒 ${PRICES[level]} ⭐`;
+      : `🔒 ${PRICES[product(level)]} ⭐`;
   });
 }
 
@@ -87,6 +88,7 @@ function resetTimer() {
   $('timerCaption').textContent = 'У вас одна минута';
   timerSection.classList.add('hidden');
   nextButton.classList.add('hidden');
+  $('swapButton').classList.add('hidden');
 }
 
 function hideTaskActions() {
@@ -96,15 +98,16 @@ function hideTaskActions() {
 }
 
 function showLockedLevel(level) {
+  selectLevelMarkup(level);
   lockedPromptLevel = level;
   hideTaskActions();
   $('taskKicker').textContent = 'ЗАКРЫТЫЙ УРОВЕНЬ';
   taskDisplay.replaceChildren();
   const heading = document.createElement('p');
-  heading.textContent = '🔒 Уровень заблокирован';
+  heading.textContent = level === 'medium' ? 'Искушение · 25 заданий' : 'Страсть + Без комплексов · 55 заданий за одну оплату';
   const button = document.createElement('button');
   button.className = 'purchase-cta';
-  button.textContent = `Купить за ${PRICES[level]} ⭐`;
+  button.textContent = `Купить за ${PRICES[product(level)]} ⭐`;
   button.addEventListener('click', () => buyLevel(level));
   taskDisplay.append(heading, button);
   tg?.HapticFeedback?.notificationOccurred('warning');
@@ -122,9 +125,9 @@ async function loadTasks(level) {
 }
 
 async function setLevel(level) {
-  if (!Object.hasOwn(unlockedLevels, level)) return;
+  if (!Object.hasOwn(LEVEL_NAMES, level)) return;
   const requestId = ++currentRequest;
-  if (!unlockedLevels[level]) {
+  if (!unlockedLevels[product(level)]) {
     showLockedLevel(level);
     return;
   }
@@ -151,7 +154,7 @@ async function setLevel(level) {
 
 const remaining = new Map();
 function showTask(gender) {
-  if (!['male', 'female'].includes(gender) || lockedPromptLevel || !unlockedLevels[selectedLevel]) return;
+  if (!['male', 'female'].includes(gender) || lockedPromptLevel || !unlockedLevels[product(selectedLevel)]) return;
   const pool = tasks[selectedLevel]?.[gender];
   if (!pool) return;
   resetTimer();
@@ -172,9 +175,13 @@ function showTask(gender) {
     remaining.set(key, deck);
   }
   currentTask = deck.pop();
+  $('swapButton').classList.remove('hidden');
+  $('swapButton').textContent = gender === 'male' ? 'Ход для неё' : 'Ход для него';
   nextButton.classList.remove('hidden');
   $('taskKicker').textContent = gender === 'male' ? 'ФАНТ ДЛЯ НЕГО' : 'ФАНТ ДЛЯ НЕЁ';
+  $('taskKicker').textContent += ' · ' + (pool.length - deck.length) + ' / ' + pool.length;
   taskDisplay.textContent = currentTask;
+  $('taskCard').scrollIntoView({block:'nearest'});
   confirmButton.classList.remove('hidden');
   tg?.HapticFeedback?.impactOccurred('light');
 }
@@ -199,7 +206,7 @@ function startTimer() {
     if (secondsLeft === 0) {
       clearInterval(timerInterval);
       timerInterval = null;
-      $('timerCaption').textContent = 'Время вышло! Нажмите «Стоп / Далее».';
+      $('timerCaption').textContent = 'Время вышло! Передайте ход или выберите другой фант.';
       tg?.HapticFeedback?.notificationOccurred('success');
     }
   }, 200);
@@ -210,7 +217,8 @@ function stopAndNext() {
   if (selectedGender) showTask(selectedGender);
 }
 
-async function buyLevel(level) {
+async function buyLevel(chosen) {
+  const level = product(chosen);
   if (!['medium', 'hard'].includes(level)) return;
   const button = taskDisplay.querySelector('.purchase-cta');
   if (button) button.disabled = true;
@@ -229,7 +237,7 @@ async function buyLevel(level) {
         freeAccess = Boolean(data.free_access);
         drawLevelAccess();
         if (unlockedLevels[level]) {
-          await setLevel(level);
+          await setLevel(chosen);
           return;
         }
       } catch (_) { /* Ниже покажем инструкцию. */ }
@@ -255,6 +263,7 @@ async function init() {
     button.addEventListener('click', () => showTask(button.dataset.gender));
   });
   confirmButton.addEventListener('click', startTimer);
+  $('swapButton').addEventListener('click', () => showTask(selectedGender === 'male' ? 'female' : 'male'));
   nextButton.addEventListener('click', stopAndNext);
   if (!tg?.initData) {
     fail('Откройте игру из личного чата Telegram-бота. В обычном браузере она недоступна.');

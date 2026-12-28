@@ -66,3 +66,10 @@ h1 span { display: block; background: linear-gradient(100deg,#ffe3b8,#ff7a9c); c
 .fatal .primary { margin-top: 15px; }
 .purchase-cta { border: 0; background: #ff98ad; color: #32141f; border-radius: 12px; min-height: 44px; padding: 10px 20px; font-size: 14px; font-weight: 800; margin-top: 9px; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+.levels,.actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.level-top{display:grid;gap:4px}
+.level{padding:12px 10px}
+.level-caption{font-size:11px}
+#confirmButton{grid-column:1/-1}
+.task-card{scroll-margin:20px}
+@media(max-width:350px){.level-top{font-size:13px}.level-caption{font-size:10px}}

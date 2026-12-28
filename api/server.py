@@ -11,7 +11,7 @@ from bot.config import Settings
 from bot.db import User, unlocked_levels
 from bot.payments_service import PurchaseNotAllowed, send_level_invoice
 from bot.security import validate_init_data
-from bot.tasks import TASKS
+from bot.tasks import ACCESS, TASKS
 
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -111,7 +111,7 @@ async def tasks(request: web.Request):
         raise web.HTTPBadRequest(text="Unknown level")
     async with request.app["session_factory"]() as session:
         levels = await unlocked_levels(session, user, request.app["settings"].free_user_id_set)
-    if not levels[level]:
+    if not levels[ACCESS[level]]:
         raise web.HTTPForbidden(text="Level is locked")
     return web.json_response({"level": level, "tasks": TASKS[level]})
 

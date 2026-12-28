@@ -29,6 +29,7 @@ async def test_stars(level, price):
     cb = Obj(data=data, from_user=Obj(id=11), message=Obj(chat=Obj(id=11)), answer=AsyncMock())
     await accept_terms(cb, bot, cfg, sf)
     invoice = bot.send_invoice.await_args.kwargs
+    assert len(invoice["title"]) <= 32
     assert invoice["prices"][0].amount == price and invoice["currency"] == "XTR"
     q = Obj(invoice_payload=invoice["payload"], currency="XTR", total_amount=price+1,
             from_user=cb.from_user, answer=AsyncMock())
