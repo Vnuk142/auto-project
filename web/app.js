@@ -105,7 +105,7 @@ function showLockedLevel(level) {
   $('taskKicker').textContent = 'ЗАКРЫТЫЙ УРОВЕНЬ';
   taskDisplay.replaceChildren();
   const heading = document.createElement('p');
-  heading.textContent = (level === 'medium' ? 'Искушение · 25 заданий' : 'Страсть + Без комплексов · 95 заданий за одну оплату') + '. После фильтрации доступно ' + available(level) + ' в выбранной колоде.';
+  heading.textContent = (level === 'medium' ? 'Искушение · 8 заданий' : 'Страсть + Без комплексов · 24 задания за одну оплату') + '. После фильтрации доступно ' + available(level) + ' в выбранной колоде.';
   if (!available(level)) {
     taskDisplay.append('Нет совпадений для этой колоды. Выберите другую.');
     return;

@@ -15,21 +15,17 @@ def test_full_catalog():
     seen = set()
     for level in TASKS:
         for gender, cards in cards_for(level).items():
-            old = [] if level == 'hard' else TASKS[level][gender]
-            assert [c['text'] for c in cards[:len(old)]] == old
+            assert [c['text'] for c in cards] == [f"{gender} {pos}" for pos in TASKS[level][gender]]
             for card in cards:
                 assert card['tags'] and set(card['tags']) <= known
                 assert card['text'] not in seen
                 seen.add(card['text'])
                 used.update(card['tags'])
-    assert len(seen)==140
+    assert len(seen)==36
     assert all(any(tag.startswith(k) for tag in used) for k in DIRECTED)
 
 def test_direction():
-    group=cards_for('hard')
-    assert all('dance' not in c['tags'] and 'танц' not in c['text'].lower() for rows in group.values() for c in rows)
-    for gender, cards in cards_for('passion').items():
-        assert [c['text'] for c in cards] == TASKS['passion'][gender]+TASKS['hard'][gender]
-    assert all('slapM' in card['tags'] for cards in group.values() for card in cards if 'шл' in card['text'] and 'ягодицам' in card['text'])
-    assert any('soloF' in c['tags'] for c in group['male'])
-    assert any('soloM' in c['tags'] for c in group['female'])
+    groups = [cards_for(level) for level in TASKS]
+    assert all('dance' not in c['tags'] for g in groups for rows in g.values() for c in rows)
+    assert all('soloF' not in c['tags'] for c in groups[0]['male'])
+    assert all('soloM' not in c['tags'] for c in groups[0]['female'])

@@ -1,16 +1,12 @@
 from bot.tasks import ACCESS, TASKS
 
-def test_hundred_tasks():
-    counts = {"easy":20, "medium":25, "passion":30, "hard":25}
-    assert set(counts) == set(TASKS) == set(ACCESS)
-    cards = []
-    for name, group in TASKS.items():
-        assert set(group) == {"male", "female"}
-        assert sum(map(len, group.values())) == counts[name]
-        for tasks in group.values():
-            assert tasks
-            cards.extend(tasks)
-    assert len(cards) == len(set(cards)) == 100
+def test_source_only():
+    assert set(TASKS) == set(ACCESS)
+    assert [sum(map(len,g.values())) for g in TASKS.values()] == [4,8,12,12]
+    for gender, dropped in [('male',{1}), ('female',{1,2,19})]:
+        ids = [idx for deck in TASKS.values() for idx in deck[gender]]
+        assert len(ids) == len(set(ids))
+        assert set(ids) == set(range(20)) - dropped
 
 def test_legacy_entitlements():
     assert ACCESS == {"easy":"easy", "medium":"medium", "passion":"hard", "hard":"hard"}

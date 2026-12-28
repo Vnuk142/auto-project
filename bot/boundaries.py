@@ -4,19 +4,12 @@ from bot.tasks import TASKS
 # Shared topics require both players. A suffix M/F names the person initiating
 # the action, not the player drawing the card.
 SHARED = {
-    "talk": "Флирт, взгляды и разговоры о желаниях",
     "touch": "Объятия и прикосновения",
     "kiss": "Поцелуи",
-    "dance": "Танец для партнёра или вдвоём",
-    "bare": "Раздевание, бельё и нагота",
-    "massage": "Массаж",
     "role": "Ролевые игры и позирование",
-    "lead": "Команды и передача инициативы",
-    "shower": "Совместный душ",
     "film": "Совместный просмотр фильмов для взрослых",
     "fingerFself": "Она использует пальцы для вагинального проникновения сама",
     "selfchest": "Она ласкает свою грудь при нём",
-    "mirror": "Зеркало вместо камеры",
     "genital": "Контакт гениталий без проникновения",
     "breasts": "Стимуляция грудью",
     "plug": "Анальная пробка",
@@ -49,27 +42,6 @@ FIXED = {
     "oraltoyF": ["Наблюдать за оральной игрой с игрушкой", "Оральная игра с игрушкой"],
     "blow": ["Принимать минет", "Делать минет"],
 }
-# One group of tags per original card, in deck order.
-LEGACY = {
-    "easy": [
-        "touch+kiss talk kiss kiss touch dance kiss talk touch kiss",
-        "touch+kiss talk talk kiss touch touch+role role touch talk talk",
-    ],
-    "medium": [
-        "bare touch+kiss+lead massage+touch bare+touch dance kiss bare touch kiss touch massage+kiss kiss dance+touch",
-        "bare dance mouthF+kiss+touch massage+touch bare touch+lead touch+kiss bare kiss touch+dance+lead touch+kiss kiss",
-    ],
-    "passion": [
-        "bare+touch kiss role lead dance+bare touch+talk+mirror kiss bare+talk shower+massage massage+touch kiss kiss+mirror+touch role touch+kiss+lead talk+role",
-        "dance+touch bare+touch kiss role bare+role kiss+lead touch+kiss+lead bare+talk kiss+talk massage+role touch+talk bare+dance kiss+lead touch role",
-    ],
-    "hard": [
-        "bare+kiss dance+lead kiss+talk role massage+kiss bare+touch lead+role slapM+touch talk touch+kiss talk talk+role",
-        "dance+bare touch talk bare+mirror+role lead dance+touch kiss talk role+lead role+talk touch bare+talk talk",
-    ],
-}
-# The two new groups are part of the existing hard purchase.
-
 import json
 import os
 
@@ -84,12 +56,10 @@ def private_cards(gender):
 
 def cards_for(level):
     result = {}
-    for idx, gender in enumerate(("male", "female")):
-        rows = []
-        if level == "hard":
-            rows = private_cards(gender)
-        else:
-            for source in (("passion", "hard") if level == "passion" else (level,)):
-                rows.extend(zip(LEGACY[source][idx].split(), TASKS[source][gender], strict=True))
-        result[gender] = [{"text": text, "tags": tags.split("+")} for tags, text in rows]
+    for gender, positions in TASKS[level].items():
+        source = private_cards(gender)
+        result[gender] = [
+            {"text": source[pos][1], "tags": source[pos][0].split("+")}
+            for pos in positions
+        ]
     return result
