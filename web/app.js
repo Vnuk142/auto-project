@@ -24,6 +24,7 @@ const LEVEL_NAMES = {easy: 'Разогрев', medium: 'Искушение', pas
 const unlockedLevels = {easy: false, medium: false, hard: false};
 let freeAccess = false; // Персональный бесплатный доступ владельца от сервера.
 
+let limits;
 let selectedLevel = 'easy';
 let selectedGender = null;
 let currentTask = null;
@@ -104,7 +105,11 @@ function showLockedLevel(level) {
   $('taskKicker').textContent = 'ЗАКРЫТЫЙ УРОВЕНЬ';
   taskDisplay.replaceChildren();
   const heading = document.createElement('p');
-  heading.textContent = level === 'medium' ? 'Искушение · 25 заданий' : 'Страсть + Без комплексов · 55 заданий за одну оплату';
+  heading.textContent = (level === 'medium' ? 'Искушение · 25 заданий' : 'Страсть + Без комплексов · 95 заданий за одну оплату') + '. После фильтрации доступно ' + available(level) + ' в выбранной колоде.';
+  if (!available(level)) {
+    taskDisplay.append('Нет совпадений для этой колоды. Выберите другую.');
+    return;
+  }
   const button = document.createElement('button');
   button.className = 'purchase-cta';
   button.textContent = `Купить за ${PRICES[product(level)]} ⭐`;
@@ -115,7 +120,7 @@ function showLockedLevel(level) {
 
 async function loadTasks(level) {
   if (tasks[level]) return;
-  const result = await apiPost('/api/tasks', {level});
+  const result = await apiPost('/api/tasks', {level, format:'limits1'});
   for (const gender of ['male', 'female']) {
     if (!Array.isArray(result.tasks?.[gender]) || result.tasks[gender].length < 1) {
       throw new Error('Неверный набор заданий');
@@ -125,8 +130,9 @@ async function loadTasks(level) {
 }
 
 async function setLevel(level) {
-  if (!Object.hasOwn(LEVEL_NAMES, level)) return;
+  if (!limits?.active() || !Object.hasOwn(LEVEL_NAMES, level)) return;
   const requestId = ++currentRequest;
+  updateChoices(null);
   if (!unlockedLevels[product(level)]) {
     showLockedLevel(level);
     return;
@@ -140,6 +146,11 @@ async function setLevel(level) {
   try {
     await loadTasks(level);
     if (requestId !== currentRequest) return;
+    updateChoices(level);
+    if (!available(level)) {
+      taskDisplay.textContent = 'Для этой колоды нет совпадений. Выберите другую или закончите игру.';
+      return;
+    }
     taskDisplay.textContent = selectedGender
       ? 'Нажмите «Для него» или «Для неё» — получите новый фант.'
       : 'Выберите, для кого задание, — и начнём!';
@@ -153,10 +164,46 @@ async function setLevel(level) {
 }
 
 const remaining = new Map();
+let rules = {};
+function eligible(level,gender) {
+  return (rules[level]?.[gender] ?? []).filter(tags=>limits.allows({tags})).length;
+}
+function available(level) {
+  return eligible(level,'male')+eligible(level,'female');
+}
+function updateChoices(level) {
+  document.querySelectorAll('[data-gender]').forEach(btn=>{
+    const gender=btn.dataset.gender;
+    const count=level ? eligible(level,gender) : 0;
+    btn.disabled=!count;
+    btn.textContent=(gender==='male'?'Для него':'Для неё')+(level?' · '+count:'');
+    btn.classList.remove('active');
+  });
+}
+function pauseForLimits() {
+  ++currentRequest;
+  hideTaskActions();
+  remaining.clear();
+  selectedGender=null;
+  taskDisplay.replaceChildren();
+  game.classList.add('hidden');
+}
+function playWithLimits() {
+  game.classList.remove('hidden');
+  let first=null;
+  document.querySelectorAll('[data-level]').forEach(btn=>{
+    const level=btn.dataset.level;
+    const count=available(level);
+    btn.querySelector('.level-caption').textContent='Подходит ' + count + ' из ' + (rules[level].male.length + rules[level].female.length) + (product(level)==='hard'?' · пакет':'');
+    if (!first && count && unlockedLevels[product(level)]) first=level;
+  });
+  setLevel(first || 'easy');
+  game.scrollIntoView({block:'start'});
+}
 function showTask(gender) {
   if (!['male', 'female'].includes(gender) || lockedPromptLevel || !unlockedLevels[product(selectedLevel)]) return;
-  const pool = tasks[selectedLevel]?.[gender];
-  if (!pool) return;
+  const pool = tasks[selectedLevel]?.[gender]?.filter(limits.allows).map(card=>card.text);
+  if (!pool?.length) return;
   resetTimer();
   selectedGender = gender;
   document.querySelectorAll('[data-gender]').forEach((button) => {
@@ -175,7 +222,7 @@ function showTask(gender) {
     remaining.set(key, deck);
   }
   currentTask = deck.pop();
-  $('swapButton').classList.remove('hidden');
+  $('swapButton').classList.toggle('hidden', !eligible(selectedLevel,gender==='male'?'female':'male'));
   $('swapButton').textContent = gender === 'male' ? 'Ход для неё' : 'Ход для него';
   nextButton.classList.remove('hidden');
   $('taskKicker').textContent = gender === 'male' ? 'ФАНТ ДЛЯ НЕГО' : 'ФАНТ ДЛЯ НЕЁ';
@@ -213,6 +260,12 @@ function startTimer() {
 }
 
 function stopAndNext() {
+  if (selectedGender && eligible(selectedLevel,selectedGender) === 1) {
+    hideTaskActions();
+    $('taskKicker').textContent = 'КАРТОЧКА ПРОПУЩЕНА';
+    taskDisplay.textContent = 'Других совпадений для этого игрока здесь нет. Смените игрока или колоду.';
+    return;
+  }
   resetTimer();
   if (selectedGender) showTask(selectedGender);
 }
@@ -276,8 +329,11 @@ async function init() {
     freeAccess = Boolean(result.free_access);
     drawLevelAccess();
     $('status').classList.add('hidden');
-    game.classList.remove('hidden');
-    await setLevel('easy');
+    rules=result.rules;
+    limits=createLimits(result.topics,pauseForLimits,playWithLimits,rules);
+    $('restart').addEventListener('click',limits.reset);
+    window.addEventListener('pagehide',limits.reset);
+    limits.reset();
   } catch (error) {
     if (error.status === 401) fail('Сессия Telegram недействительна или устарела. Откройте игру через бота.');
     else if (error.status === 403) fail('Сначала подтвердите возраст 18+ командой /start в личном чате бота.');

@@ -12,6 +12,7 @@ from bot.db import User, unlocked_levels
 from bot.payments_service import PurchaseNotAllowed, send_level_invoice
 from bot.security import validate_init_data
 from bot.tasks import ACCESS, TASKS
+from bot.boundaries import SHARED, DIRECTED, FIXED, cards_for
 
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -99,6 +100,8 @@ async def me(request: web.Request):
         "levels": levels,
         "prices": prices,
         "free_access": is_free,
+        "rules": {level: {gender: [c["tags"] for c in cards] for gender, cards in cards_for(level).items()} for level in TASKS},
+        "topics": {"shared": SHARED, "directed": DIRECTED, "fixed": FIXED},
     })
 
 
@@ -113,7 +116,10 @@ async def tasks(request: web.Request):
         levels = await unlocked_levels(session, user, request.app["settings"].free_user_id_set)
     if not levels[ACCESS[level]]:
         raise web.HTTPForbidden(text="Level is locked")
-    return web.json_response({"level": level, "tasks": TASKS[level]})
+    if body.get("format") != "limits1":
+        raise web.HTTPConflict(text="Reopen the Mini App")
+    return web.json_response({"level": level, "tasks": cards_for(level)},
+                             headers={"Cache-Control": "no-store"})
 
 
 async def buy(request: web.Request):
@@ -141,6 +147,9 @@ async def options(_: web.Request):
 
 
 def create_app(settings: Settings, bot: Bot, session_factory: async_sessionmaker[AsyncSession]) -> web.Application:
+    # Do not switch production traffic to an incomplete configuration.
+    for level in TASKS:
+        cards_for(level)
     app = web.Application(middlewares=[cors_middleware, api_error_middleware], client_max_size=16 * 1024)
     app["settings"] = settings
     app["bot"] = bot
