@@ -19,7 +19,7 @@ if (tg) {
 // В исходном сообщении HTML отсутствовал, поэтому исходный tasks невозможно скопировать.
 const tasks = {easy: null, medium: null, hard: null};
 const PRICES = {medium: 50, hard: 100}; // При изменении .env обновить и здесь.
-const LEVEL_NAMES = {easy: 'Лёгкий', medium: 'Средний', hard: 'Смелый'};
+const LEVEL_NAMES = {easy: 'Разогрев', medium: 'Флирт', hard: 'Без комплексов'};
 const unlockedLevels = {easy: false, medium: false, hard: false};
 let freeAccess = false; // Персональный бесплатный доступ владельца от сервера.
 
@@ -114,7 +114,7 @@ async function loadTasks(level) {
   if (tasks[level]) return;
   const result = await apiPost('/api/tasks', {level});
   for (const gender of ['male', 'female']) {
-    if (!Array.isArray(result.tasks?.[gender]) || result.tasks[gender].length !== 10) {
+    if (!Array.isArray(result.tasks?.[gender]) || result.tasks[gender].length < 1) {
       throw new Error('Неверный набор заданий');
     }
   }
@@ -149,6 +149,7 @@ async function setLevel(level) {
   }
 }
 
+const remaining = new Map();
 function showTask(gender) {
   if (!['male', 'female'].includes(gender) || lockedPromptLevel || !unlockedLevels[selectedLevel]) return;
   const pool = tasks[selectedLevel]?.[gender];
@@ -158,8 +159,20 @@ function showTask(gender) {
   document.querySelectorAll('[data-gender]').forEach((button) => {
     button.classList.toggle('active', button.dataset.gender === gender);
   });
-  const candidates = pool.filter((task) => task !== currentTask);
-  currentTask = candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
+  const key = selectedLevel + ':' + gender;
+  let deck = remaining.get(key);
+  if (!deck?.length) {
+    deck = [...pool];
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    const last = deck.length - 1;
+    if (deck[last] === currentTask) [deck[last], deck[0]] = [deck[0], deck[last]];
+    remaining.set(key, deck);
+  }
+  currentTask = deck.pop();
+  nextButton.classList.remove('hidden');
   $('taskKicker').textContent = gender === 'male' ? 'ФАНТ ДЛЯ НЕГО' : 'ФАНТ ДЛЯ НЕЁ';
   taskDisplay.textContent = currentTask;
   confirmButton.classList.remove('hidden');

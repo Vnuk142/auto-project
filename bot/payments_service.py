@@ -10,7 +10,7 @@ from bot.config import Settings
 from bot.db import User, has_purchase
 
 logger = logging.getLogger(__name__)
-LEVEL_NAMES = {"medium": "Средний", "hard": "Смелый"}
+LEVEL_NAMES = {"medium": "Флирт", "hard": "Без комплексов"}
 
 
 TERMS = (
